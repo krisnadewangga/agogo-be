@@ -63,13 +63,18 @@ class KompresFoto {
 
 	}
 
-	public static function Upload($image,$folder)
+	public static function Upload($image, $folder)
 	{
-		$destinationPath = 'upload/'.$folder.'/'; // upload path
-        $angka = Acak::Kaseputar(20);
-        $filename  = date('YmdHis').'-'.$angka.'.' .$image->getClientOriginalExtension();
-        $image->move($destinationPath, $filename);
-        return $folder.'/'.$filename;
-	}
+		$destinationPath = base_path('upload/' . $folder);
 
+		if (!file_exists($destinationPath)) {
+			mkdir($destinationPath, 0775, true);
+		}
+
+		$angka = Acak::Kaseputar(20);
+		$filename = date('YmdHis') . '-' . $angka . '.' . $image->getClientOriginalExtension();
+		$image->move($destinationPath, $filename);
+
+		return $folder . '/' . $filename;
+	}
 }
