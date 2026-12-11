@@ -42,7 +42,7 @@ public function getTrxByProduct($id) {
     $production = DB::table('produksi')
     ->join('item','item.id', '=', 'produksi.item_id')
     ->where('item.id', $id)
-    ->where('produksi.created_at', '>', Carbon::today())
+    ->whereDate('produksi.created_at', Carbon::today()->toDateString())
     ->select('produksi.id','produksi.item_id','produksi.produksi1','produksi.produksi2','produksi.produksi3','produksi.total_produksi','produksi.penjualan_toko','produksi.penjualan_pemesanan','produksi.total_penjualan','produksi.ket_rusak','produksi.ket_lain','produksi.total_lain','produksi.catatan','produksi.stock_awal','item.stock as sisa_stock','produksi.created_at','produksi.updated_at')
     ->orderBy('produksi.created_at','DESC')->first();
 
@@ -221,7 +221,7 @@ public function getTrxByProduct($id) {
         $getStock = DB::table('produksi')
         ->select('stock_awal')            
         ->where('item_id', $id) 
-        ->whereBetween('created_at', [$start_date, $end_date])
+        ->whereDate('created_at', $curent_date)
         ->orderBy('created_at', 'ASC')
         ->first();
 

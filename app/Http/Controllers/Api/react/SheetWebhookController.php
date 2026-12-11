@@ -145,8 +145,9 @@ class SheetWebhookController extends Controller
                     || (array_key_exists('airmadidi', $row) && $row['airmadidi'] !== null && $row['airmadidi'] !== '')
                     || (array_key_exists('lain', $row) && $row['lain'] !== null && $row['lain'] !== '');
 
-                // $hasTerjualBitung = (array_key_exists('terjual', $row) && $row['terjual'] !== null && $row['terjual'] !== '')
-                //     || (array_key_exists('total_penjualan', $row) && $row['total_penjualan'] !== null && $row['total_penjualan'] !== '');
+                $hasTerjualBitung = (array_key_exists('terjual', $row) && $row['terjual'] !== null && $row['terjual'] !== '')
+                    || (array_key_exists('total_penjualan', $row) && $row['total_penjualan'] !== null && $row['total_penjualan'] !== '')
+                    || (array_key_exists('penjualan_toko', $row) && $row['penjualan_toko'] !== null && $row['penjualan_toko'] !== '');
 
                 $hasKetRusakInput = (array_key_exists('ket_rusak', $row) && $row['ket_rusak'] !== null && $row['ket_rusak'] !== '')
                     || (array_key_exists('rusak', $row) && $row['rusak'] !== null && $row['rusak'] !== '');
@@ -166,7 +167,7 @@ class SheetWebhookController extends Controller
                     || (array_key_exists('stok_toko', $row) && $row['stok_toko'] !== null && $row['stok_toko'] !== '');
 
                 // Jika identifier kosong ATAU tidak ada satu pun field bernilai/diisi, skip
-                if ($identifier === '' || (!$hasProduksiInput && !$hasKetLainInput && !$hasKetRusakInput && !$hasFisikPagiInput && !$hasFisikMalamInput && !$hasStockAwal && !$hasStockToko)) {
+                if ($identifier === '' || (!$hasProduksiInput && !$hasKetLainInput && !$hasTerjualBitung && !$hasKetRusakInput && !$hasFisikPagiInput && !$hasFisikMalamInput && !$hasStockAwal && !$hasStockToko)) {
                     continue;
                 }
 
@@ -220,12 +221,12 @@ class SheetWebhookController extends Controller
                         $ketLain = $produksi ? (float)$produksi->ket_lain : 0;
                     }
 
-                    // if ($hasTerjualBitung) {
-                    //     $rawTerjual = $row['terjual'] ?? $row['total_penjualan'];
-                    //     $terjual = (float)$rawTerjual;
-                    // } else {
-                    //     $terjual = $produksi ? (float)$produksi->total_penjualan : 0;
-                    // }
+                    if ($hasTerjualBitung) {
+                        $rawTerjual = $row['terjual'] ?? $row['total_penjualan'] ?? $row['penjualan_toko'] ?? 0;
+                        $terjual = (float)$rawTerjual;
+                    } else {
+                        $terjual = $produksi ? (float)$produksi->total_penjualan : 0;
+                    }
 
                     if ($hasKetRusakInput) {
                         $rawKetRusak = $row['ket_rusak'] ?? $row['rusak'] ?? 0;
@@ -239,8 +240,6 @@ class SheetWebhookController extends Controller
                     $totalProduksi = $produksi1 + $produksi2 + $produksi3;
                     $totalLain     = $ketLain;
                     
-                    $terjual = $produksi ? (float)$produksi->total_penjualan : 0;
-
                     $sisaStock     = $stockAwal + $totalProduksi - $terjual - $ketLain - $ketRusak;
                     $stockAkhir    = $sisaStock; // Mengikuti formula sisa stok akhir
 
@@ -254,6 +253,7 @@ class SheetWebhookController extends Controller
                             'ket_rusak'      => $ketRusak,
                             'total_lain'     => $totalLain,
                             'sisa_stock'     => $sisaStock,
+                            'penjualan_toko' => $terjual,
                             'total_penjualan'=> $terjual
                         ]);
                     } else {
@@ -265,9 +265,9 @@ class SheetWebhookController extends Controller
                             'produksi2'           => 0,
                             'produksi3'           => 0,
                             'total_produksi'      => $totalProduksi,
-                            'penjualan_toko'      => 0,
+                            'penjualan_toko'      => $terjual,
                             'penjualan_pemesanan' => 0,
-                            'total_penjualan'     => 0,
+                            'total_penjualan'     => $terjual,
                             'ket_rusak'           => $ketRusak,
                             'ket_lain'            => $ketLain,
                             'total_lain'          => $totalLain,
