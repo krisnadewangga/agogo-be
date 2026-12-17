@@ -54,9 +54,9 @@
         .text-center { text-align: center; }
 
         /* Lebar kolom dalam tabel */
-        .col-nama { width: 50%; }
+        .col-nama { width: 40%; }
         .col-qty { width: 15%; }
-        .col-ket { width: 20%; }
+        .col-ket { width: 15%; }
 
         .bold { 
             font-weight: bold; 
@@ -66,7 +66,9 @@
 <body>
     @php
         $filtered = collect($data)->filter(function ($item) {
-            return $item->target_produksi != '' || $item->realisasi_produksi != 0;
+            return $item->target_produksi != ''
+                || $item->target_pesanan != ''
+                || $item->realisasi_produksi != 0;
         });
 
         $rowsPerColumn = 45;
@@ -88,14 +90,15 @@
 
                 <td>
                     <div class="header-info">
-                        Target Produksi Hari : <u>{{ $setTanggalCetak }}</u>
+                        Target Produksi dan Pesanan Hari : <u>{{ $setTanggalCetak }}</u>
                     </div>
                     <table class="data-table">
                         <thead>
                             <tr>
                                 <th class="col-nama">NAMA BARANG/KUE</th>
-                                <th class="col-qty">TARGET</th>
-                                <th class="col-qty">REALISASI</th>
+                                <th class="col-qty">TARGET PRODUKSI</th>
+                                <th class="col-qty">TARGET PESANAN</th>
+                                <th class="col-qty">REALISASI PRODUKSI</th>
                                 <th class="col-ket">KET</th>
                             </tr>
                         </thead>
@@ -104,6 +107,7 @@
                                 <tr>
                                     <td class="text-left">{{ $item->nama_item }}</td>
                                     <td class="text-center bold">{{ $item->target_produksi }}</td>
+                                    <td class="text-center bold">{{ $item->target_pesanan }}</td>
                                     <td class="text-center bold">{{ $item->realisasi_produksi ?: '' }}</td>
                                     <td class="text-center">{{ $item->keterangan ?? '' }}</td>
                                 </tr>
@@ -114,14 +118,15 @@
 
                 <td>
                     <div class="header-info">
-                        Target Produksi Hari : <u>{{ $setTanggalCetak }}</u>
+                        Target Produksi dan Pesanan Hari : <u>{{ $setTanggalCetak }}</u>
                     </div>
                     <table class="data-table">
                         <thead>
                             <tr>
                                 <th class="col-nama">NAMA BARANG/KUE</th>
-                                <th class="col-qty">TARGET</th>
-                                <th class="col-qty">REALISASI</th>
+                                <th class="col-qty">TARGET PRODUKSI</th>
+                                <th class="col-qty">TARGET PESANAN</th>
+                                <th class="col-qty">REALISASI PRODUKSI</th>
                                 <th class="col-ket">KET</th>
                             </tr>
                         </thead>
@@ -130,6 +135,7 @@
                                 <tr>
                                     <td class="text-left">{{ $item->nama_item }}</td>
                                     <td class="text-center bold">{{ $item->target_produksi }}</td>
+                                    <td class="text-center bold">{{ $item->target_pesanan }}</td>
                                     <td class="text-center bold">{{ $item->realisasi_produksi ?: '' }}</td>
                                     <td class="text-center">{{ $item->keterangan ?? '' }}</td>
                                 </tr>

@@ -1432,6 +1432,7 @@ class LaporanController extends Controller
             '2' => 'nama_item',
             '3' => 'target_produksi',
             '4' => 'realisasi_produksi',
+            '5' => 'target_pesanan',
            ];
 
       $query = Item::where('status_aktif','1');
@@ -1455,12 +1456,15 @@ class LaporanController extends Controller
       $item->map(function($item) use ($data){
       $target = TargetProduksi::where('item_id',$item->id)
               ->whereDate('target_date',$data[0])
+              ->orderBy('id', 'desc')
               ->first();
              
       if(isset($target->id)){
         $item['target_produksi'] = $target->target_produksi;
+        $item['target_pesanan'] = $target->target_pesanan;
       }else{
         $item['target_produksi'] = "";
+        $item['target_pesanan'] = "";
       }
       });
 
@@ -1491,19 +1495,33 @@ class LaporanController extends Controller
       
       $item = Item::where('status_aktif','1')->select('id')->get();
       foreach ($item as $key) {
-        $targetValue = $req['target_produksi_'.$key->id] ?? 0;
+        $targetValues = [];
+        $targetProduksiKey = 'target_produksi_'.$key->id;
+        $targetPesananKey = 'target_pesanan_'.$key->id;
         
-        if(!empty($targetValue)) {
-          $select = TargetProduksi::whereDate('target_date',$tanggalTarget)->where('item_id',$key->id)->first();
+        if (isset($req[$targetProduksiKey]) && $req[$targetProduksiKey] !== '') {
+          $targetValues['target_produksi'] = $req[$targetProduksiKey];
+        }
+        if (isset($req[$targetPesananKey]) && $req[$targetPesananKey] !== '') {
+          $targetValues['target_pesanan'] = $req[$targetPesananKey];
+        }
+
+        if (!empty($targetValues)) {
+          $select = TargetProduksi::whereDate('target_date',$tanggalTarget)
+            ->where('item_id',$key->id)
+            ->orderBy('id', 'desc')
+            ->first();
 
           if(isset($select->id)){
-            $select->update(['target_produksi' => $targetValue]);
+            $select->update($targetValues);
           }else{
-            $entri = TargetProduksi::create(['item_id'=>$key->id,
-                                      'target_produksi' => $targetValue,
-                                      'target_date' => $tanggalTarget,
-                                      'created_at' => $tanggalToday
-                                    ]);
+            TargetProduksi::create(array_merge([
+              'item_id' => $key->id,
+              'target_produksi' => 0,
+              'target_pesanan' => 0,
+              'target_date' => $tanggalTarget,
+              'created_at' => $tanggalToday,
+            ], $targetValues));
           }
         }
       }

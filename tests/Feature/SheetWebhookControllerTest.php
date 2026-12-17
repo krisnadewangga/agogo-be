@@ -28,6 +28,7 @@ class SheetWebhookControllerTest extends TestCase
             $table->increments('id');
             $table->unsignedInteger('item_id');
             $table->decimal('target_produksi', 12, 2)->default(0);
+            $table->decimal('target_pesanan', 12, 2);
             $table->date('target_date')->nullable();
             $table->timestamps();
         });
@@ -41,6 +42,7 @@ class SheetWebhookControllerTest extends TestCase
         ]);
 
         $response = $this->postJson('/api/google-sheets', [
+            'action' => 'save_target',
             'data' => [[
                 'kode_item' => 'ABC-001',
                 'tanggal' => '2026-08-04',
@@ -54,7 +56,26 @@ class SheetWebhookControllerTest extends TestCase
         $this->assertDatabaseHas('target_produksi', [
             'item_id' => 1,
             'target_produksi' => '125.00',
+            'target_pesanan' => '0.00',
             'target_date' => '2026-08-04',
         ]);
+
+        $this->postJson('/api/google-sheets', [
+            'action' => 'save_target',
+            'data' => [[
+                'kode_item' => 'ABC-001',
+                'tanggal' => '2026-08-04',
+                'target_pesanan' => 20,
+            ]],
+        ])->assertStatus(200);
+
+        $this->postJson('/api/google-sheets', [
+            'action' => 'load_target',
+            'date' => '2026-08-04',
+        ])->assertStatus(200)
+            ->assertJsonPath('data.0.target_produksi', 125)
+            ->assertJsonPath('data.0.target_pesanan', 20);
+
+        $this->assertDatabaseCount('target_produksi', 1);
     }
 }

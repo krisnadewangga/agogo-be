@@ -39,21 +39,31 @@
                                     <option value="2">Nama Menu</option>
                                     <option value="3">Target Produksi</option>
                                     <option value="4">Realisasi Produksi</option>
+                                    <option value="5">Target Pesanan</option>
                                 @elseif($input['sort_by'] == '2')
                                     <option value="1" >Kode Barang</option>
                                     <option value="2" selected>Nama Menu</option>
                                     <option value="3">Target Produksi</option>
                                     <option value="4">Realisasi Produksi</option>
+                                    <option value="5">Target Pesanan</option>
                                 @elseif($input['sort_by'] == '3')
                                     <option value="1" >Kode Barang</option>
                                     <option value="2">Nama Menu</option>
                                     <option value="3" selected>Target Produksi</option>
                                     <option value="4">Realisasi Produksi</option>
+                                    <option value="5">Target Pesanan</option>
                                 @elseif($input['sort_by'] == '4')
                                     <option value="1" >Kode Barang</option>
                                     <option value="2">Nama Menu</option>
                                     <option value="3">Target Produksi</option>
                                     <option value="4" selected>Realisasi Produksi</option>
+                                    <option value="5">Target Pesanan</option>
+                                @elseif($input['sort_by'] == '5')
+                                    <option value="1" >Kode Barang</option>
+                                    <option value="2">Nama Menu</option>
+                                    <option value="3">Target Produksi</option>
+                                    <option value="4">Realisasi Produksi</option>
+                                    <option value="5" selected>Target Pesanan</option>
                                 @endif
                             </select>
                         </div>
@@ -117,6 +127,7 @@
 								<th>Kode Barang</th>
 								<th>Nama Menu</th>
 								<th>Target Produksi</th>
+								<th>Target Pesanan</th>
 								<th>Realisasi Produksi</th>
 							</tr>
 						</thead>
@@ -129,6 +140,9 @@
 									<td class="nowrap">{{ $key->nama_item }}</td>
 									<td class="nowrap" align="center">
 										<input type="numeric" autocomplete="off" name="target_produksi_{{$key->id}}" class="form-control" value="{{ old('target_produksi_'.$key->id, $key->target_produksi) }}" style="width: 80px;">
+									</td>
+									<td class="nowrap" align="center">
+										<input type="numeric" autocomplete="off" name="target_pesanan_{{$key->id}}" class="form-control" value="{{ old('target_pesanan_'.$key->id, $key->target_pesanan) }}" style="width: 80px;">
 									</td>
 									<td class="nowrap">{{ $key->realisasi_produksi == "" ? "Tidak ada Produksi" : $key->realisasi_produksi }}</td>
 								</tr>

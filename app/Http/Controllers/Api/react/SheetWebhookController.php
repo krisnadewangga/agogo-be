@@ -9,6 +9,7 @@ use App\TargetProduksi;
 use App\Produksi;
 use App\Item;   // ✅ Import model Item agar tidak error
 use App\Opname; // ✅ Import model Opname
+use App\Helpers\TanggalHelper;
 
 class SheetWebhookController extends Controller
 {
@@ -43,13 +44,24 @@ class SheetWebhookController extends Controller
         try {
             $rows = $request->input('data', []);
             $processed = 0;
+            $unmatchedItems = [];
 
             foreach ($rows as $row) {
                 $identifier = trim((string) ($row['code'] ?? $row['kode_item'] ?? $row['nama_item'] ?? ''));
                 $targetProduksi = array_key_exists('target', $row) ? $row['target'] : ($row['target_produksi'] ?? null);
+                $targetPesanan = $row['target_pesanan'] ?? null;
                 $rawTargetDate = $row['target_date'] ?? $row['tanggal'] ?? $row['date'] ?? Carbon::today()->format('Y-m-d');
+                $targetValues = [];
 
-                if ($identifier === '' || $targetProduksi === null || $targetProduksi === '') {
+                if ($targetProduksi !== null && $targetProduksi !== '') {
+                    $targetValues['target_produksi'] = (float)$targetProduksi;
+                }
+
+                if ($targetPesanan !== null && $targetPesanan !== '') {
+                    $targetValues['target_pesanan'] = (float)$targetPesanan;
+                }
+
+                if ($identifier === '' || empty($targetValues)) {
                     continue;
                 }
 
@@ -59,28 +71,37 @@ class SheetWebhookController extends Controller
 
                 if ($item) {
                     try {
-                        $formattedTargetDate = Carbon::parse($rawTargetDate)->format('Y-m-d 00:00:00');
+                        $formattedTargetDate = Carbon::parse($rawTargetDate)->format('Y-m-d');
                     } catch (\Exception $e) {
-                        $formattedTargetDate = Carbon::today()->format('Y-m-d 00:00:00');
+                        $formattedTargetDate = Carbon::today()->format('Y-m-d');
                     }
 
-                    TargetProduksi::updateOrCreate(
-                        [
-                            'item_id'     => $item->id,
+                    $target = TargetProduksi::where('item_id', $item->id)
+                        ->whereDate('target_date', $formattedTargetDate)
+                        ->orderBy('id', 'desc')
+                        ->first();
+
+                    if (!$target) {
+                        $target = new TargetProduksi([
+                            'item_id' => $item->id,
                             'target_date' => $formattedTargetDate,
-                        ],
-                        [
-                            'target_produksi' => (float) $targetProduksi,
-                        ]
-                    );
+                        ]);
+                        $target->target_produksi = 0;
+                        $target->target_pesanan = 0;
+                    }
+
+                    $target->fill($targetValues)->save();
 
                     $processed++;
+                } else {
+                    $unmatchedItems[] = $identifier;
                 }
             }
 
             return response()->json([
-                'status'    => 'success',
-                'processed' => $processed
+                'status'         => 'success',
+                'processed'      => $processed,
+                'unmatched_items' => $unmatchedItems,
             ], 200);
 
         } catch (\Exception $e) {
@@ -99,15 +120,17 @@ class SheetWebhookController extends Controller
 
         $targetData = TargetProduksi::with('item')
             ->whereDate('target_date', $date)
+            ->orderBy('id', 'desc')
             ->get();
 
         $result = [];
-        foreach ($targetData as $t) {
+        foreach ($targetData->unique('item_id')->values() as $t) {
             if ($t->item) {
                 $result[] = [
                     'code'            => trim((string)($t->item->code ?? $t->item->kode_item)),
                     'nama_item'       => trim((string)$t->item->nama_item),
                     'target_produksi' => (float)$t->target_produksi,
+                    'target_pesanan'  => (float)$t->target_pesanan,
                 ];
             }
         }
@@ -186,23 +209,14 @@ class SheetWebhookController extends Controller
                         ->orderBy('id', 'desc')
                         ->first();
 
-                    // 3. Cari stock awal fallback jika belum ada data produksi pada tanggal terkait
+                    // Stok awal tanggal ini tidak mengambil sisa stok dari tanggal lain.
                     if ($hasStockAwal) {
                         $rawStockAwal = $row['stock_awal'] ?? $row['stok_awal'];
                         $stockAwal = (float)$rawStockAwal;
                     } elseif ($produksi) {
                         $stockAwal = (float)$produksi->stock_awal;
                     } else {
-                        $lastProduksi = Produksi::where('item_id', $item->id)
-                            ->whereDate('created_at', '<', $targetDate)
-                            ->orderBy('created_at', 'desc')
-                            ->first();
-
-                        if ($lastProduksi) {
-                            $stockAwal = (float)($lastProduksi->sisa_stock ?? $lastProduksi->stock_awal);
-                        } else {
-                            $stockAwal = (float)($item->stock ?? 0);
-                        }
+                        $stockAwal = (float)($item->stock ?? 0);
                     }
 
                     // 4. Kalkulasi Nilai Produksi, Ket Lain (Airmadidi), Ket Rusak
@@ -287,7 +301,10 @@ class SheetWebhookController extends Controller
                     } elseif ($opname && !is_null($opname->stock_fisik_pagi)) {
                         $opnamePayload['stock_fisik_pagi'] = $opname->stock_fisik_pagi;
                     } else {
-                        $opnamePayload['stock_fisik_pagi'] = 0;
+                        $previousPhysicalEndingStock = TanggalHelper::getPreviousPhysicalEndingStock($item->id, $targetDate);
+                        $opnamePayload['stock_fisik_pagi'] = is_null($previousPhysicalEndingStock)
+                            ? 0
+                            : $previousPhysicalEndingStock;
                     }
 
                     if ($hasFisikMalamInput) {
@@ -370,19 +387,10 @@ class SheetWebhookController extends Controller
                 $terjual    = (float)$produksi->total_penjualan;
                 $ketLain    = (float)$produksi->ket_lain;
                 $ketRusak   = (float)$produksi->ket_rusak;
-                $stockAkhir = (float)($stockAwal + $produksi1 - $terjual - $ketLain - $ketRusak);
+                $stockAkhir = (float)($stockAwal + $produksi->produksi2 + $produksi->produksi3 + $produksi1 - $terjual - $ketLain - $ketRusak);
             } else {
-                // Jika belum ada transaksi hari ini, cari stok dari transaksi produksi terakhir
-                $lastProduksi = Produksi::where('item_id', $itemId)
-                    ->whereDate('created_at', '<', $date)
-                    ->orderBy('id', 'desc')
-                    ->first();
-
-                if ($lastProduksi) {
-                    $stockAwal = (float)($lastProduksi->sisa_stock ?? $lastProduksi->stock_awal);
-                } else {
-                    $stockAwal = (float)($item->stock ?? 0);
-                }
+                // Tanggal tanpa catatan tidak mewarisi sisa stok dari tanggal lain.
+                $stockAwal = (float)($item->stock ?? 0);
 
                 $produksi1  = 0;
                 $terjual    = 0;
@@ -392,7 +400,9 @@ class SheetWebhookController extends Controller
             }
 
             // Ambil data stok fisik dari Opname
-            $stockFisikPagi  = ($opname && !is_null($opname->stock_fisik_pagi))  ? (float)$opname->stock_fisik_pagi  : null;
+            $stockFisikPagi = ($opname && !is_null($opname->stock_fisik_pagi))
+                ? (float)$opname->stock_fisik_pagi
+                : null;
             $stockFisikMalam = ($opname && !is_null($opname->stock_fisik_malam)) ? (float)$opname->stock_fisik_malam : null;
             $stockToko       = ($opname && !is_null($opname->stock_toko))        ? (float)$opname->stock_toko        : null;
 

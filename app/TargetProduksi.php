@@ -12,6 +12,7 @@ class TargetProduksi extends Model
 	protected $fillable = [
 		'item_id',
 		'target_produksi',
+		'target_pesanan',
 		'realisasi_produksi',
 		'created_at',
 		'updated_at',
