@@ -4,11 +4,14 @@ namespace App\Http\Controllers\Api\react;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
 use App\TargetProduksi;
 use App\Produksi;
-use App\Item;   // ✅ Import model Item agar tidak error
-use App\Opname; // ✅ Import model Opname
+use App\Item;
+use App\Opname;
+use App\Aproval;
 use App\Helpers\TanggalHelper;
 
 class SheetWebhookController extends Controller
@@ -29,6 +32,12 @@ class SheetWebhookController extends Controller
 
             case 'load_airmadidi':
                 return $this->loadAirmadidiData($request);
+
+            case 'load_opname':
+                return $this->loadOpnameData($request);
+
+            case 'save_opname':
+                return $this->saveOpnameData($request);
 
             default:
                 return response()->json([
@@ -439,5 +448,191 @@ class SheetWebhookController extends Controller
             'date'   => $date,
             'data'   => $result
         ], 200);
+    }
+
+    // --- 5. AMBIL / LOAD OPNAME ---
+    private function loadOpnameData(Request $request)
+    {
+        $date = $request->input('date') ?? $request->query('date', Carbon::today()->format('Y-m-d'));
+
+        try {
+            $targetDate = Carbon::parse($date)->format('Y-m-d');
+        } catch (\Exception $e) {
+            $targetDate = Carbon::today()->format('Y-m-d');
+        }
+
+        $items = Item::where('status_aktif', '1')->get();
+
+        $opnameData = Opname::whereDate('tanggal', $targetDate)
+            ->orderBy('id', 'desc')
+            ->get()
+            ->keyBy('item_id');
+
+        $produksiData = Produksi::whereDate('created_at', $targetDate)
+            ->orderBy('id', 'desc')
+            ->get()
+            ->keyBy('item_id');
+
+        $result = [];
+        foreach ($items as $item) {
+            $opname = $opnameData->get($item->id);
+            $produksi = $produksiData->get($item->id);
+            $sudahOpname = !is_null($opname);
+
+            $stockToko = ($opname && !is_null($opname->stock_toko))
+                ? (float) $opname->stock_toko
+                : null;
+
+            $produksiSisaStock = ($produksi && !is_null($produksi->sisa_stock))
+                ? (float) $produksi->sisa_stock
+                : null;
+
+            $result[] = [
+                'code'                => trim((string) ($item->code ?? $item->kode_item)),
+                'nama_item'           => trim((string) $item->nama_item),
+                'sudah_opname'        => $sudahOpname,
+                'stock_awal'          => (float) ($item->stock ?? 0),
+                'produksi_sisa_stock' => $produksiSisaStock,
+                'stock_fisik_pagi'    => ($opname && !is_null($opname->stock_fisik_pagi)) ? (float) $opname->stock_fisik_pagi : null,
+                'stock_fisik_malam'   => ($opname && !is_null($opname->stock_fisik_malam)) ? (float) $opname->stock_fisik_malam : null,
+                'stock_toko'          => $stockToko,
+            ];
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'date'   => $targetDate,
+            'data'   => $result,
+        ], 200);
+    }
+
+    // --- 6. SIMPAN OPNAME (Sesuai validasi PostOpname) ---
+    private function saveOpnameData(Request $request)
+    {
+        $username = $request->input('username');
+        $password = $request->input('password');
+
+        if (empty($username) || empty($password)) {
+            return response()->json([
+                'status'  => 'error',
+                'message' => 'Username dan Password harus diisi'
+            ], 401);
+        }
+
+        if (!Auth::attempt(['name' => $username, 'password' => $password])) {
+            return response()->json([
+                'status'  => 'error',
+                'message' => 'Username Atau Password Salah'
+            ], 401);
+        }
+
+        $user = Auth::user();
+        $role = Aproval::where('user_id', $user->id)->where('rule', '4')->count();
+        if ($role == 0) {
+            return response()->json([
+                'status'  => 'error',
+                'message' => 'User Tidak Punya Akses'
+            ], 403);
+        }
+
+        $rawTanggal = $request->input('tanggal') ?? $request->input('date') ?? Carbon::today()->format('Y-m-d');
+        try {
+            $tanggal = Carbon::parse($rawTanggal)->format('Y-m-d');
+        } catch (\Exception $e) {
+            return response()->json([
+                'status'  => 'error',
+                'message' => 'Format tanggal tidak valid'
+            ], 422);
+        }
+
+        $rows = $request->input('data', []);
+        if (!is_array($rows) || empty($rows)) {
+            return response()->json([
+                'status'  => 'error',
+                'message' => 'Data opname kosong'
+            ], 422);
+        }
+
+        try {
+            $processed = 0;
+            $unmatchedItems = [];
+
+            DB::beginTransaction();
+
+            foreach ($rows as $row) {
+                $identifier = trim((string) ($row['code'] ?? $row['kode_item'] ?? $row['nama_item'] ?? ''));
+                if ($identifier === '') {
+                    continue;
+                }
+
+                $item = Item::where('status_aktif', '1')
+                    ->where(function ($q) use ($identifier) {
+                        $q->where('code', $identifier)
+                          ->orWhere('nama_item', $identifier);
+                    })
+                    ->first();
+
+                if (!$item) {
+                    $unmatchedItems[] = $identifier;
+                    continue;
+                }
+
+                $hasPagi  = array_key_exists('stock_fisik_pagi', $row) && $row['stock_fisik_pagi'] !== null && $row['stock_fisik_pagi'] !== '';
+                $hasMalam = array_key_exists('stock_fisik_malam', $row) && $row['stock_fisik_malam'] !== null && $row['stock_fisik_malam'] !== '';
+                $hasToko = array_key_exists('stock_toko', $row) && $row['stock_toko'] !== null && $row['stock_toko'] !== '';
+                if (!$hasToko) {
+                    continue;
+                }
+
+                $stockToko = (float) $row['stock_toko'];
+
+                $opname = Opname::where('item_id', $item->id)
+                    ->whereDate('tanggal', $tanggal)
+                    ->orderBy('id', 'desc')
+                    ->first();
+
+                if (!$opname) {
+                    // Opname pertama di tanggal ini: catat opname.stock_toko, item.stock, & produksi.stock_awal
+                    Opname::create([
+                        'item_id'           => $item->id,
+                        'tanggal'           => $tanggal,
+                        'stock_toko'        => $stockToko,
+                        'stock_fisik_pagi'  => 0,
+                        'stock_fisik_malam' => 0,
+                        'stock_masuk'       => 0,
+                        'stock_akhir'       => 0,
+                    ]);
+
+                    Item::where('id', $item->id)->update(['stock' => $stockToko]);
+
+                    Produksi::where('item_id', $item->id)
+                        ->whereDate('created_at', $tanggal)
+                        ->update(['stock_awal' => $stockToko]);
+                } else {
+                    // Opname ulang di tanggal ini: ubah hanya opname.stock_toko
+                    $opname->update([
+                        'stock_toko' => $stockToko,
+                    ]);
+                }
+
+                $processed++;
+            }
+
+            DB::commit();
+
+            return response()->json([
+                'status'          => 'success',
+                'processed'       => $processed,
+                'unmatched_items' => $unmatchedItems,
+                'message'         => "Berhasil Simpan Data Opname ({$processed} item)",
+            ], 200);
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return response()->json([
+                'status'  => 'error',
+                'message' => $e->getMessage(),
+                'line'    => $e->getLine(),
+            ], 500);
+        }
     }
 }
