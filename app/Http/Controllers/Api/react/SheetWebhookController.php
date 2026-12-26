@@ -375,7 +375,9 @@ class SheetWebhookController extends Controller
 
         // 2. Ambil data opname pada tanggal terkait
         $opnameData = Opname::whereDate('tanggal', $date)
+            ->orderBy('id', 'desc')
             ->get()
+            ->unique('item_id')
             ->keyBy('item_id');
 
         $result = [];
@@ -466,11 +468,13 @@ class SheetWebhookController extends Controller
         $opnameData = Opname::whereDate('tanggal', $targetDate)
             ->orderBy('id', 'desc')
             ->get()
+            ->unique('item_id')
             ->keyBy('item_id');
 
         $produksiData = Produksi::whereDate('created_at', $targetDate)
             ->orderBy('id', 'desc')
             ->get()
+            ->unique('item_id')
             ->keyBy('item_id');
 
         $result = [];
@@ -486,12 +490,15 @@ class SheetWebhookController extends Controller
             $produksiSisaStock = ($produksi && !is_null($produksi->sisa_stock))
                 ? (float) $produksi->sisa_stock
                 : null;
+            $stockAwal = $produksi
+                ? (float) $produksi->stock_awal
+                : (float) ($item->stock ?? 0);
 
             $result[] = [
                 'code'                => trim((string) ($item->code ?? $item->kode_item)),
                 'nama_item'           => trim((string) $item->nama_item),
                 'sudah_opname'        => $sudahOpname,
-                'stock_awal'          => (float) ($item->stock ?? 0),
+                'stock_awal'          => $stockAwal,
                 'produksi_sisa_stock' => $produksiSisaStock,
                 'stock_fisik_pagi'    => ($opname && !is_null($opname->stock_fisik_pagi)) ? (float) $opname->stock_fisik_pagi : null,
                 'stock_fisik_malam'   => ($opname && !is_null($opname->stock_fisik_malam)) ? (float) $opname->stock_fisik_malam : null,
@@ -544,6 +551,7 @@ class SheetWebhookController extends Controller
                 'message' => 'Format tanggal tidak valid'
             ], 422);
         }
+        $isToday = $tanggal === Carbon::today()->format('Y-m-d');
 
         $rows = $request->input('data', []);
         if (!is_array($rows) || empty($rows)) {
@@ -592,7 +600,7 @@ class SheetWebhookController extends Controller
                     ->first();
 
                 if (!$opname) {
-                    // Opname pertama di tanggal ini: catat opname.stock_toko, item.stock, & produksi.stock_awal
+                    // Opname pertama di tanggal ini: catat stok per tanggal.
                     Opname::create([
                         'item_id'           => $item->id,
                         'tanggal'           => $tanggal,
@@ -603,7 +611,9 @@ class SheetWebhookController extends Controller
                         'stock_akhir'       => 0,
                     ]);
 
-                    Item::where('id', $item->id)->update(['stock' => $stockToko]);
+                    if ($isToday) {
+                        Item::where('id', $item->id)->update(['stock' => $stockToko]);
+                    }
 
                     Produksi::where('item_id', $item->id)
                         ->whereDate('created_at', $tanggal)
