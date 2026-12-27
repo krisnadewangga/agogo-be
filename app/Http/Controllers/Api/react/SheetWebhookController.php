@@ -492,7 +492,21 @@ class SheetWebhookController extends Controller
                 : null;
             $stockAwal = $produksi
                 ? (float) $produksi->stock_awal
-                : (float) ($item->stock ?? 0);
+                : (float) ($item->stock ?? 0);$stockAkhir = null;
+            $stockAkhir = null;
+            if ($opname && !is_null($opname->stock_akhir) && (float) $opname->stock_akhir > 0) {
+                $stockAkhir = (float) $opname->stock_akhir;
+            } elseif (!is_null($produksiSisaStock) && $produksiSisaStock > 0) {
+                $stockAkhir = $produksiSisaStock;
+            } elseif ($stockAwal > 0) {
+                $stockAkhir = $stockAwal;
+            } elseif ($opname && !is_null($opname->stock_akhir)) {
+                $stockAkhir = (float) $opname->stock_akhir;
+            } elseif (!is_null($produksiSisaStock)) {
+                $stockAkhir = $produksiSisaStock;
+            } else {
+                $stockAkhir = $stockAwal;
+            }
 
             $result[] = [
                 'code'                => trim((string) ($item->code ?? $item->kode_item)),
@@ -500,6 +514,7 @@ class SheetWebhookController extends Controller
                 'sudah_opname'        => $sudahOpname,
                 'stock_awal'          => $stockAwal,
                 'produksi_sisa_stock' => $produksiSisaStock,
+                'stock_akhir'         => $stockAkhir,
                 'stock_fisik_pagi'    => ($opname && !is_null($opname->stock_fisik_pagi)) ? (float) $opname->stock_fisik_pagi : null,
                 'stock_fisik_malam'   => ($opname && !is_null($opname->stock_fisik_malam)) ? (float) $opname->stock_fisik_malam : null,
                 'stock_toko'          => $stockToko,
