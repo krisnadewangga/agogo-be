@@ -212,6 +212,12 @@ class SheetWebhookControllerTest extends TestCase
             'nama_item' => 'Test Item',
             'stock' => 75,
         ]);
+        Produksi::create([
+            'item_id' => $item->id,
+            'created_at' => '2026-12-25 00:00:00',
+            'stock_awal' => 30,
+            'sisa_stock' => 30,
+        ]);
         $user = User::create([
             'name' => 'Opname User',
             'email' => 'opname@example.com',
@@ -251,6 +257,18 @@ class SheetWebhookControllerTest extends TestCase
             'stock_toko' => 13,
         ]);
         $this->assertDatabaseCount('opname', 1);
+        $this->assertDatabaseHas('produksi', [
+            'item_id' => $item->id,
+            'created_at' => '2026-12-25 00:00:00',
+            'stock_awal' => 30,
+        ]);
+
+        Produksi::create([
+            'item_id' => $item->id,
+            'created_at' => '2026-12-26 00:00:00',
+            'stock_awal' => 75,
+            'sisa_stock' => 75,
+        ]);
 
         $this->postJson('/api/google-sheets', [
             'action' => 'save_opname',
@@ -265,6 +283,11 @@ class SheetWebhookControllerTest extends TestCase
 
         $this->assertSame(14, $item->fresh()->stock);
         $this->assertDatabaseCount('opname', 2);
+        $this->assertDatabaseHas('produksi', [
+            'item_id' => $item->id,
+            'created_at' => '2026-12-26 00:00:00',
+            'stock_awal' => 14,
+        ]);
     }
 
     public function test_load_opname_uses_stock_opening_for_the_requested_date()
@@ -277,14 +300,27 @@ class SheetWebhookControllerTest extends TestCase
         Produksi::create([
             'item_id' => $item->id,
             'created_at' => '2026-12-25 00:00:00',
-            'stock_awal' => 10,
-            'sisa_stock' => 14,
+            'stock_awal' => 15,
+            'produksi1' => 3,
+            'total_penjualan' => 2,
+            'ket_rusak' => 1,
+            'ket_lain' => 4,
+            'sisa_stock' => 100,
         ]);
         Produksi::create([
             'item_id' => $item->id,
             'created_at' => '2026-12-25 12:00:00',
             'stock_awal' => 20,
+            'produksi1' => 10,
+            'total_penjualan' => 5,
+            'ket_rusak' => 2,
+            'ket_lain' => 3,
             'sisa_stock' => 24,
+        ]);
+        \App\Opname::create([
+            'item_id' => $item->id,
+            'tanggal' => '2026-12-25',
+            'stock_akhir' => 99,
         ]);
 
         $this->postJson('/api/google-sheets', [
@@ -292,6 +328,7 @@ class SheetWebhookControllerTest extends TestCase
             'date' => '2026-12-25',
         ])->assertStatus(200)
             ->assertJsonPath('data.0.stock_awal', 20)
-            ->assertJsonPath('data.0.produksi_sisa_stock', 24);
+            ->assertJsonPath('data.0.produksi_sisa_stock', 24)
+            ->assertJsonPath('data.0.stock_akhir', 20);
     }
 }

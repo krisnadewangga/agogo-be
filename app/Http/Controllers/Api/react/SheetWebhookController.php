@@ -492,21 +492,14 @@ class SheetWebhookController extends Controller
                 : null;
             $stockAwal = $produksi
                 ? (float) $produksi->stock_awal
-                : (float) ($item->stock ?? 0);$stockAkhir = null;
-            $stockAkhir = null;
-            if ($opname && !is_null($opname->stock_akhir) && (float) $opname->stock_akhir > 0) {
-                $stockAkhir = (float) $opname->stock_akhir;
-            } elseif (!is_null($produksiSisaStock) && $produksiSisaStock > 0) {
-                $stockAkhir = $produksiSisaStock;
-            } elseif ($stockAwal > 0) {
-                $stockAkhir = $stockAwal;
-            } elseif ($opname && !is_null($opname->stock_akhir)) {
-                $stockAkhir = (float) $opname->stock_akhir;
-            } elseif (!is_null($produksiSisaStock)) {
-                $stockAkhir = $produksiSisaStock;
-            } else {
-                $stockAkhir = $stockAwal;
-            }
+                : (float) ($item->stock ?? 0);
+            $stockAkhir = $produksi
+                ? $stockAwal
+                    + (float) ($produksi->produksi1 ?? 0)
+                    - (float) ($produksi->total_penjualan ?? 0)
+                    - (float) ($produksi->ket_rusak ?? 0)
+                    - (float) ($produksi->ket_lain ?? 0)
+                : $stockAwal;
 
             $result[] = [
                 'code'                => trim((string) ($item->code ?? $item->kode_item)),
@@ -626,18 +619,20 @@ class SheetWebhookController extends Controller
                         'stock_akhir'       => 0,
                     ]);
 
-                    if ($isToday) {
-                        Item::where('id', $item->id)->update(['stock' => $stockToko]);
-                    }
-
-                    Produksi::where('item_id', $item->id)
-                        ->whereDate('created_at', $tanggal)
-                        ->update(['stock_awal' => $stockToko]);
                 } else {
                     // Opname ulang di tanggal ini: ubah hanya opname.stock_toko
                     $opname->update([
                         'stock_toko' => $stockToko,
                     ]);
+                }
+
+                if ($isToday) {
+                    Item::where('id', $item->id)->update(['stock' => $stockToko]);
+                    Produksi::where('item_id', $item->id)
+                        ->whereDate('created_at', $tanggal)
+                        ->update([
+                            'stock_awal' => $stockToko
+                        ]);
                 }
 
                 $processed++;
